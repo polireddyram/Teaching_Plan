@@ -1,44 +1,15 @@
 import streamlit as st
-import pdfplumber
 from docx import Document
 import io
 import re
 
-# Optional OCR imports
-try:
-    import pytesseract
-    from pdf2image import convert_from_bytes
-    OCR_AVAILABLE = True
-except:
-    OCR_AVAILABLE = False
-
 st.title("📘 Teaching Plan Generator (NAAC Format)")
 
-uploaded_file = st.file_uploader("Upload Syllabus PDF", type=["pdf"])
-
-
-# ---------- TEXT EXTRACTION ----------
-def extract_text(file):
-    text = ""
-
-    file.seek(0)
-
-    # Try normal extraction first
-    with pdfplumber.open(file) as pdf:
-        for page in pdf.pages:
-            page_text = page.extract_text()
-            if page_text:
-                text += page_text + "\n"
-
-    # If no text → try OCR
-    if not text.strip() and OCR_AVAILABLE:
-        st.warning("⚠️ No text found. Trying OCR...")
-        images = convert_from_bytes(file.read())
-
-        for img in images:
-            text += pytesseract.image_to_string(img)
-
-    return text.strip()
+# ---------- INPUT ----------
+syllabus_text = st.text_area(
+    "📄 Paste your syllabus here:",
+    height=300
+)
 
 
 # ---------- PARSE UNITS ----------
@@ -60,7 +31,7 @@ def generate_objectives():
         "Understand fundamental concepts of the subject",
         "Apply theoretical knowledge to practical problems",
         "Develop analytical and problem-solving skills",
-        "Enhance technical and programming skills",
+        "Enhance technical and domain knowledge",
         "Promote critical thinking and innovation"
     ]
 
@@ -118,7 +89,7 @@ def create_doc(subject, units, objectives, cos, weekly_plan):
             f"Assessment: Assignment / Quiz"
         )
 
-    # Unit-wise content
+    # Unit-wise Syllabus
     doc.add_heading("Unit-wise Syllabus", 1)
     for title, content in units:
         doc.add_heading(title, 2)
@@ -128,21 +99,13 @@ def create_doc(subject, units, objectives, cos, weekly_plan):
 
 
 # ---------- MAIN ----------
-if uploaded_file:
+if syllabus_text:
 
-    text = extract_text(uploaded_file)
+    units = parse_units(syllabus_text)
 
-    if not text:
-        st.error("❌ No text extracted. Upload a valid or clearer PDF.")
+    if not units:
+        st.warning("⚠️ No UNIT structure detected. Please format like UNIT I, UNIT II...")
     else:
-        st.subheader("📄 Extracted Syllabus")
-        st.text_area("", text, height=300)
-
-        units = parse_units(text)
-
-        if not units:
-            st.warning("⚠️ No UNIT structure detected. Please check format.")
-
         st.subheader("📊 Detected Units")
         for u in units:
             st.write(u[0])
@@ -154,7 +117,7 @@ if uploaded_file:
         if st.button("🚀 Generate Teaching Plan"):
 
             doc = create_doc(
-                "Extracted Subject",
+                "Subject Name",
                 units,
                 objectives,
                 cos,
