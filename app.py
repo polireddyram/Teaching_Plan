@@ -4,21 +4,44 @@ from docx import Document
 import io
 import re
 
-st.title("📘 Teaching Plan Generator (NAAC Format - No AI)")
+# Optional OCR imports
+try:
+    import pytesseract
+    from pdf2image import convert_from_bytes
+    OCR_AVAILABLE = True
+except:
+    OCR_AVAILABLE = False
 
-uploaded_file = st.file_uploader("Upload Syllabus (PDF)", type=["pdf"])
+st.title("📘 Teaching Plan Generator (NAAC Format)")
+
+uploaded_file = st.file_uploader("Upload Syllabus PDF", type=["pdf"])
 
 
 # ---------- TEXT EXTRACTION ----------
 def extract_text(file):
     text = ""
+
+    file.seek(0)
+
+    # Try normal extraction first
     with pdfplumber.open(file) as pdf:
         for page in pdf.pages:
-            text += page.extract_text() + "\n"
-    return text
+            page_text = page.extract_text()
+            if page_text:
+                text += page_text + "\n"
+
+    # If no text → try OCR
+    if not text.strip() and OCR_AVAILABLE:
+        st.warning("⚠️ No text found. Trying OCR...")
+        images = convert_from_bytes(file.read())
+
+        for img in images:
+            text += pytesseract.image_to_string(img)
+
+    return text.strip()
 
 
-# ---------- SMART PARSING ----------
+# ---------- PARSE UNITS ----------
 def parse_units(text):
     units = re.split(r'(UNIT\s*[-:]?\s*\w+)', text, flags=re.IGNORECASE)
     structured_units = []
@@ -31,18 +54,18 @@ def parse_units(text):
     return structured_units
 
 
-# ---------- AUTO OBJECTIVES ----------
+# ---------- OBJECTIVES ----------
 def generate_objectives():
     return [
         "Understand fundamental concepts of the subject",
         "Apply theoretical knowledge to practical problems",
         "Develop analytical and problem-solving skills",
-        "Enhance programming/technical skills",
+        "Enhance technical and programming skills",
         "Promote critical thinking and innovation"
     ]
 
 
-# ---------- AUTO COs ----------
+# ---------- COURSE OUTCOMES ----------
 def generate_cos(units):
     cos = []
     for i, (title, _) in enumerate(units, start=1):
@@ -56,15 +79,17 @@ def generate_weekly_plan(units):
     week_no = 1
 
     for title, content in units:
-        topics = content.split(".")
-        for topic in topics[:3]:  # limit topics
-            weeks.append((week_no, title, topic.strip()))
-            week_no += 1
+        topics = re.split(r'[.;]', content)
+
+        for topic in topics[:3]:  # limit topics per unit
+            if topic.strip():
+                weeks.append((week_no, title, topic.strip()))
+                week_no += 1
 
     return weeks
 
 
-# ---------- DOC CREATION ----------
+# ---------- CREATE DOC ----------
 def create_doc(subject, units, objectives, cos, weekly_plan):
     doc = Document()
 
@@ -89,11 +114,11 @@ def create_doc(subject, units, objectives, cos, weekly_plan):
     for week, unit, topic in weekly_plan:
         doc.add_paragraph(
             f"Week {week}: {unit} → {topic}\n"
-            f"Method: Lecture + PPT + Discussion\n"
+            f"Teaching Method: Lecture + PPT + Discussion\n"
             f"Assessment: Assignment / Quiz"
         )
 
-    # Units
+    # Unit-wise content
     doc.add_heading("Unit-wise Syllabus", 1)
     for title, content in units:
         doc.add_heading(title, 2)
@@ -107,38 +132,44 @@ if uploaded_file:
 
     text = extract_text(uploaded_file)
 
-    st.subheader("📄 Extracted Syllabus")
-    st.text_area("", text, height=200)
+    if not text:
+        st.error("❌ No text extracted. Upload a valid or clearer PDF.")
+    else:
+        st.subheader("📄 Extracted Syllabus")
+        st.text_area("", text, height=300)
 
-    units = parse_units(text)
+        units = parse_units(text)
 
-    st.subheader("📊 Detected Units")
-    for u in units:
-        st.write(u[0])
+        if not units:
+            st.warning("⚠️ No UNIT structure detected. Please check format.")
 
-    objectives = generate_objectives()
-    cos = generate_cos(units)
-    weekly_plan = generate_weekly_plan(units)
+        st.subheader("📊 Detected Units")
+        for u in units:
+            st.write(u[0])
 
-    if st.button("🚀 Generate Teaching Plan"):
+        objectives = generate_objectives()
+        cos = generate_cos(units)
+        weekly_plan = generate_weekly_plan(units)
 
-        doc = create_doc(
-            "Extracted Subject",
-            units,
-            objectives,
-            cos,
-            weekly_plan
-        )
+        if st.button("🚀 Generate Teaching Plan"):
 
-        buffer = io.BytesIO()
-        doc.save(buffer)
-        buffer.seek(0)
+            doc = create_doc(
+                "Extracted Subject",
+                units,
+                objectives,
+                cos,
+                weekly_plan
+            )
 
-        st.success("✅ Teaching Plan Generated")
+            buffer = io.BytesIO()
+            doc.save(buffer)
+            buffer.seek(0)
 
-        st.download_button(
-            "📥 Download Word File",
-            buffer,
-            file_name="Teaching_Plan.docx",
-            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        )
+            st.success("✅ Teaching Plan Generated")
+
+            st.download_button(
+                "📥 Download Word File",
+                buffer,
+                file_name="Teaching_Plan.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            )
